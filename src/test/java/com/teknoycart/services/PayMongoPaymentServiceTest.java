@@ -2,9 +2,11 @@ package com.teknoycart.services;
 
 import com.teknoycart.models.Order;
 import com.teknoycart.models.OrderStatus;
+import com.teknoycart.models.User;
 import com.teknoycart.repositories.OrderAuditLogRepository;
 import com.teknoycart.repositories.OrderRepository;
 import com.teknoycart.repositories.PaymentEventRepository;
+import com.teknoycart.repositories.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -47,6 +49,9 @@ public class PayMongoPaymentServiceTest {
 
     @Autowired
     private PaymentEventRepository paymentEventRepository;
+
+    @Autowired
+    private UserRepository userRepository;
 
     @MockBean
     private EmailService emailService;
@@ -286,6 +291,53 @@ public class PayMongoPaymentServiceTest {
 
         Order reloaded = orderRepository.findById(order.getId()).orElseThrow();
         assertEquals(OrderStatus.ESCROWED, reloaded.getStatus());
+    }
+
+    @Test
+    @DisplayName("initiateGcashPayment: Passes buyer BillingInfo to PayMongoClient when buyer record exists")
+    void testInitiatePaymentPreFillsBuyerBillingInfo() {
+        userRepository.deleteAll();
+        User buyer = new User();
+        buyer.setFullName("Maria Santos");
+        buyer.setEmail("maria.santos@cit.edu");
+        buyer.setPasswordHash("hashed");
+        buyer.setRole("BUYER");
+        User savedBuyer = userRepository.save(buyer);
+
+        Order order = new Order();
+        order.setId(UUID.randomUUID());
+        order.setBuyerId(savedBuyer.getUserId());
+        order.setSellerId(sellerId);
+        order.setStatus(OrderStatus.ACCEPTED);
+        order.setPaymentMethod("GCASH");
+        order.setTotalAmount(new BigDecimal("180.00"));
+        order = orderRepository.save(order);
+
+        PayMongoClient.BillingInfo expectedBilling =
+                new PayMongoClient.BillingInfo("Maria Santos", "maria.santos@cit.edu", null);
+
+        when(payMongoClient.createGcashCheckoutSession(
+                eq(18000L),
+                eq(order.getId().toString()),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyLong(),
+                eq(expectedBilling)))
+                .thenReturn(new PayMongoClient.CheckoutSessionResult("cs_billing_1", "https://checkout.paymongo.com/cs_billing_1"));
+
+        OrderService.InitiatePaymentResult result = orderService.initiateGcashPayment(
+                order.getId(), savedBuyer.getUserId(), "https://app/success", "https://app/cancel");
+
+        assertEquals("https://checkout.paymongo.com/cs_billing_1", result.checkoutUrl());
+        verify(payMongoClient, times(1)).createGcashCheckoutSession(
+                eq(18000L),
+                eq(order.getId().toString()),
+                anyString(),
+                anyString(),
+                anyString(),
+                anyLong(),
+                eq(expectedBilling));
     }
 }
 

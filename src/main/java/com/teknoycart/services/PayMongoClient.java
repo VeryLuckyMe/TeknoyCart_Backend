@@ -63,6 +63,31 @@ public class PayMongoClient {
             String successUrl,
             String cancelUrl,
             long expiresAt) {
+        return createGcashCheckoutSession(
+                amountCentavos, orderId, description, successUrl, cancelUrl, expiresAt, null);
+    }
+
+    /**
+     * Creates a GCash-only Checkout Session on PayMongo with optional pre-filled billing details
+     * so campus buyers do not need to re-type their contact/address info on the hosted page.
+     *
+     * @param amountCentavos  amount in PHP centavos (e.g. 10050 = PHP 100.50)
+     * @param orderId         TeknoyCart order UUID — stored in PayMongo metadata
+     * @param description     short description shown on the PayMongo-hosted page
+     * @param successUrl      URL PayMongo redirects the buyer to after payment
+     * @param cancelUrl       URL PayMongo redirects the buyer to if they cancel
+     * @param expiresAt       absolute expiry Unix timestamp in seconds (from checkout-ttl-minutes)
+     * @param billing         optional buyer billing info to pre-fill on PayMongo's hosted checkout
+     * @return {@link CheckoutSessionResult} containing the session ID and checkout URL
+     */
+    public CheckoutSessionResult createGcashCheckoutSession(
+            long amountCentavos,
+            String orderId,
+            String description,
+            String successUrl,
+            String cancelUrl,
+            long expiresAt,
+            BillingInfo billing) {
 
         Map<String, Object> lineItem = new LinkedHashMap<>();
         lineItem.put("name", (description != null && !description.isBlank()) ? description : "TeknoyCart Order");
@@ -78,6 +103,11 @@ public class PayMongoClient {
         attributes.put("metadata", Map.of("order_id", orderId));
         attributes.put("success_url", successUrl);
         attributes.put("cancel_url", cancelUrl);
+
+        Map<String, Object> billingMap = buildBillingPayload(billing);
+        if (!billingMap.isEmpty()) {
+            attributes.put("billing", billingMap);
+        }
 
         Map<String, Object> body = Map.of("data", Map.of("attributes", attributes));
 
@@ -155,7 +185,38 @@ public class PayMongoClient {
         return headers;
     }
 
+    private Map<String, Object> buildBillingPayload(BillingInfo billing) {
+        if (billing == null) {
+            return Collections.emptyMap();
+        }
+        Map<String, Object> billingMap = new LinkedHashMap<>();
+        if (billing.name() != null && !billing.name().isBlank()) {
+            billingMap.put("name", billing.name().trim());
+        }
+        if (billing.email() != null && !billing.email().isBlank()) {
+            billingMap.put("email", billing.email().trim());
+        }
+        if (billing.phone() != null && !billing.phone().isBlank()) {
+            billingMap.put("phone", billing.phone().trim());
+        }
+        if (billingMap.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        // Pre-fill CIT-U campus address so students meeting on campus do not have to enter a billing address
+        Map<String, Object> address = new LinkedHashMap<>();
+        address.put("line1", "CIT-U Campus, N. Bacalso Ave.");
+        address.put("city", "Cebu City");
+        address.put("state", "Cebu");
+        address.put("postal_code", "6000");
+        address.put("country", "PH");
+        billingMap.put("address", address);
+        return billingMap;
+    }
+
     // ── Result / Exception types ──────────────────────────────────────────────
+
+    /** Optional customer billing details pre-filled on PayMongo's hosted checkout page. */
+    public record BillingInfo(String name, String email, String phone) {}
 
     /** Holds the PayMongo session ID and hosted checkout URL. */
     public record CheckoutSessionResult(String sessionId, String checkoutUrl) {}

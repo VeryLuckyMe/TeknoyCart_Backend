@@ -100,4 +100,40 @@ public class PayMongoClientTest {
         assertTrue(ex.getMessage().contains("Parameter line_items is required"));
         mockServer.verify();
     }
+
+    @Test
+    @DisplayName("createGcashCheckoutSession pre-fills billing details and CIT-U campus address when BillingInfo is supplied")
+    void testCreateGcashCheckoutSessionWithBillingInfo() {
+        String mockResponse = """
+            {
+              "data": {
+                "id": "cs_test_billing_777",
+                "type": "checkout_session",
+                "attributes": {
+                  "checkout_url": "https://checkout.paymongo.com/cs_test_billing_777"
+                }
+              }
+            }
+            """;
+
+        mockServer.expect(requestTo("https://api.paymongo.com/v1/checkout_sessions"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.data.attributes.billing.name").value("Juan Dela Cruz"))
+                .andExpect(jsonPath("$.data.attributes.billing.email").value("juan@cit.edu"))
+                .andExpect(jsonPath("$.data.attributes.billing.address.city").value("Cebu City"))
+                .andExpect(jsonPath("$.data.attributes.billing.address.country").value("PH"))
+                .andRespond(withSuccess(mockResponse, MediaType.APPLICATION_JSON));
+
+        PayMongoClient.CheckoutSessionResult result = payMongoClient.createGcashCheckoutSession(
+                25000L,
+                "ord-uuid-777",
+                "TeknoyCart Order",
+                "https://teknoycart.app/success",
+                "https://teknoycart.app/cancel",
+                1800000000L,
+                new PayMongoClient.BillingInfo("Juan Dela Cruz", "juan@cit.edu", null));
+
+        mockServer.verify();
+        assertEquals("cs_test_billing_777", result.sessionId());
+    }
 }

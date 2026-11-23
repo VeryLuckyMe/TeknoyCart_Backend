@@ -737,15 +737,25 @@ public class OrderService {
         long amountCentavos = computeCentavos(orderId);
 
         Instant expiresAt = now.plus(Duration.ofMinutes(checkoutTtlMinutes));
+        PayMongoClient.BillingInfo billing = buildBuyerBillingInfo(order.getBuyerId());
 
         // Call PayMongo — if this throws, nothing is saved and order stays ACCEPTED.
-        PayMongoClient.CheckoutSessionResult session = payMongoClient.createGcashCheckoutSession(
-                amountCentavos,
-                orderId.toString(),
-                "TeknoyCart Order " + orderId,
-                successUrl,
-                cancelUrl,
-                expiresAt.getEpochSecond());
+        PayMongoClient.CheckoutSessionResult session = billing != null
+                ? payMongoClient.createGcashCheckoutSession(
+                        amountCentavos,
+                        orderId.toString(),
+                        "TeknoyCart Order " + orderId,
+                        successUrl,
+                        cancelUrl,
+                        expiresAt.getEpochSecond(),
+                        billing)
+                : payMongoClient.createGcashCheckoutSession(
+                        amountCentavos,
+                        orderId.toString(),
+                        "TeknoyCart Order " + orderId,
+                        successUrl,
+                        cancelUrl,
+                        expiresAt.getEpochSecond());
 
         OrderStatus oldStatus = order.getStatus();
         order.setStatus(OrderStatus.AWAITING_PAYMENT);
@@ -761,6 +771,22 @@ public class OrderService {
                 "GCASH_CHECKOUT_INITIATED");
 
         return new InitiatePaymentResult(session.checkoutUrl(), expiresAt);
+    }
+
+    private PayMongoClient.BillingInfo buildBuyerBillingInfo(UUID buyerId) {
+        if (buyerId == null) {
+            return null;
+        }
+        User buyer = userRepository.findById(buyerId).orElse(null);
+        if (buyer == null) {
+            return null;
+        }
+        String name = buyer.getFullName();
+        String email = buyer.getEmail();
+        if ((name == null || name.isBlank()) && (email == null || email.isBlank())) {
+            return null;
+        }
+        return new PayMongoClient.BillingInfo(name, email, null);
     }
 
     /**
