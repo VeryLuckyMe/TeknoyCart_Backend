@@ -96,6 +96,10 @@ public class OrderService {
                 (order.getPaymentReference() != null && !order.getPaymentReference().trim().isEmpty());
     }
 
+    private static boolean isGcash(Order order) {
+        return "GCASH".equalsIgnoreCase(order.getPaymentMethod());
+    }
+
     public Order getOrder(UUID orderId) {
         return orderRepository.findById(orderId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
@@ -234,6 +238,13 @@ public class OrderService {
                 order.getStatus() != OrderStatus.NEEDS_REVIEW) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Meetup cannot be scheduled from state: " + order.getStatus());
+        }
+        // A GCash order may only reach the handover once PayMongo has confirmed
+        // the payment (ESCROWED). The app hides the button, but this endpoint is
+        // callable by either party, so the server must enforce it too.
+        if (isGcash(order) && order.getStatus() == OrderStatus.ACCEPTED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "GCash orders must be paid before the meetup is scheduled.");
         }
 
         OrderStatus oldStatus = order.getStatus();
@@ -682,6 +693,12 @@ public class OrderService {
         Order order = getOrder(orderId);
         if (order.getBuyerId() == null || !order.getBuyerId().equals(actorId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the buyer can submit payment reference");
+        }
+        // GCash is confirmed only by PayMongo's signed webhook; a buyer-typed
+        // reference or screenshot must not be able to stand in for payment.
+        if (isGcash(order)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "GCash payments are confirmed automatically through PayMongo.");
         }
         if (reference == null || reference.trim().isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Payment reference is required");

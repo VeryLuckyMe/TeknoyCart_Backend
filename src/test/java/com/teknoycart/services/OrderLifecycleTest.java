@@ -207,6 +207,61 @@ public class OrderLifecycleTest {
         assertTrue(gcashOrder.getDisputeReason().contains("NO_SHOW"));
     }
 
+    private Order gcashOrder(OrderStatus status) {
+        Order order = createOrder(status);
+        order.setPaymentMethod("GCASH");
+        return orderRepository.saveAndFlush(order);
+    }
+
+    @Test
+    @DisplayName("Unpaid GCash order cannot be scheduled by the buyer or the seller")
+    void unpaidGcashOrderCannotBeScheduled() {
+        final UUID orderId = gcashOrder(OrderStatus.ACCEPTED).getId();
+
+        for (UUID actor : new UUID[] {buyerId, sellerId}) {
+            org.springframework.web.server.ResponseStatusException ex = assertThrows(
+                    org.springframework.web.server.ResponseStatusException.class,
+                    () -> orderService.scheduleMeetup(orderId, actor));
+            assertEquals(org.springframework.http.HttpStatus.CONFLICT, ex.getStatusCode());
+        }
+
+        Order unchanged = orderRepository.findById(orderId).orElseThrow();
+        assertEquals(OrderStatus.ACCEPTED, unchanged.getStatus());
+        assertNull(unchanged.getHandoffOtp(), "no handover code may be issued before payment");
+    }
+
+    @Test
+    @DisplayName("Escrowed GCash order can be scheduled and gets a handover code")
+    void escrowedGcashOrderCanBeScheduled() {
+        Order order = gcashOrder(OrderStatus.ESCROWED);
+        order = orderService.scheduleMeetup(order.getId(), sellerId);
+        assertEquals(OrderStatus.MEETUP_SCHEDULED, order.getStatus());
+        assertNotNull(order.getHandoffOtp());
+    }
+
+    @Test
+    @DisplayName("Cash on Pickup order can still be scheduled straight from ACCEPTED")
+    void cashOrderCanBeScheduledFromAccepted() {
+        Order order = createOrder(OrderStatus.ACCEPTED);
+        order.setPaymentMethod("CASH_ON_PICKUP");
+        order = orderRepository.saveAndFlush(order);
+
+        order = orderService.scheduleMeetup(order.getId(), sellerId);
+        assertEquals(OrderStatus.MEETUP_SCHEDULED, order.getStatus());
+    }
+
+    @Test
+    @DisplayName("Buyer cannot mark a GCash order paid with a typed reference")
+    void gcashOrderRejectsManualPaymentReference() {
+        final UUID orderId = gcashOrder(OrderStatus.ACCEPTED).getId();
+
+        org.springframework.web.server.ResponseStatusException ex = assertThrows(
+                org.springframework.web.server.ResponseStatusException.class,
+                () -> orderService.submitPayment(orderId, buyerId, "GCASH-123456", null));
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, ex.getStatusCode());
+        assertEquals(OrderStatus.ACCEPTED, orderRepository.findById(orderId).orElseThrow().getStatus());
+    }
+
     @Test
     @DisplayName("Return Meetup Flow: Request Return -> Approve -> Verify Return OTP -> Terminal State")
     void testReturnMeetupFlow() {
