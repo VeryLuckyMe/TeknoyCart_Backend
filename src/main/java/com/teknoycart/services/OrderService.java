@@ -260,6 +260,56 @@ public class OrderService {
         return order;
     }
 
+    /**
+     * Shared gate for both handover methods (6-digit PIN and rotating QR):
+     * the order must be MEETUP_SCHEDULED, the actor must be its seller, the
+     * PIN must not be locked out, and the handover code must not be expired.
+     */
+    public void assertHandoffVerifiable(Order order, UUID actorId) {
+        if (order.getStatus() != OrderStatus.MEETUP_SCHEDULED) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Handoff cannot be verified from state: " + order.getStatus());
+        }
+        if (order.getSellerId() == null || !order.getSellerId().equals(actorId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the seller can verify handoff");
+        }
+
+        if (order.getOtpFailedAttempts() >= MAX_OTP_ATTEMPTS) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "OTP verification locked after " + MAX_OTP_ATTEMPTS + " failed attempts. " +
+                            "Please reschedule the meetup to generate a new code.");
+        }
+
+        assertHandoffCodeActive(order);
+    }
+
+    /** The handover code exists and is within its 48-hour validity. */
+    public void assertHandoffCodeActive(Order order) {
+        if (order.getHandoffOtp() == null || order.getOtpCreatedAt() == null ||
+                Instant.now().isAfter(order.getOtpCreatedAt().plus(OTP_EXPIRY))) {
+            throw new ResponseStatusException(HttpStatus.GONE,
+                    "OTP has expired. Please reschedule the meetup to generate a new code.");
+        }
+    }
+
+    /**
+     * Transitions a verified handover to HANDOFF_PENDING and starts the
+     * 24-hour guarantee clock. {@code method} is recorded in the audit log
+     * (FR-19: OTP_MATCH for the PIN, QR_SCAN for the rotating QR).
+     */
+    public Order completeHandoff(Order order, UUID actorId, String method) {
+        OrderStatus oldStatus = order.getStatus();
+        order.setStatus(OrderStatus.HANDOFF_PENDING);
+        order.setSellerHandedOff(true);
+        order.setHandoffCompletedAt(Instant.now());
+        order.setHandoffOtp(null);
+        order.setOtpCreatedAt(null);
+        order.setOtpFailedAttempts(0);
+        order = orderRepository.save(order);
+        logAudit(order, actorId, oldStatus, order.getStatus(), method);
+        return order;
+    }
+
     @Transactional
     public Order verifyHandoff(UUID orderId, UUID actorId, String otp) {
         Order order = getOrder(orderId);
@@ -305,16 +355,7 @@ public class OrderService {
         }
 
         // OTP matched — transition order to HANDOFF_PENDING and start 24h guarantee clock
-        OrderStatus oldStatus = order.getStatus();
-        order.setStatus(OrderStatus.HANDOFF_PENDING);
-        order.setSellerHandedOff(true);
-        order.setHandoffCompletedAt(Instant.now());
-        order.setHandoffOtp(null);
-        order.setOtpCreatedAt(null);
-        order.setOtpFailedAttempts(0);
-        order = orderRepository.save(order);
-        logAudit(order, actorId, oldStatus, order.getStatus(), "OTP_MATCH");
-        return order;
+        return completeHandoff(order, actorId, "OTP_MATCH");
     }
 
     @Transactional

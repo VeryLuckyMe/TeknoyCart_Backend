@@ -2,6 +2,7 @@ package com.teknoycart.controllers;
 
 import com.teknoycart.models.Order;
 import com.teknoycart.security.UserPrincipal;
+import com.teknoycart.services.HandoffQrService;
 import com.teknoycart.services.OrderService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -22,6 +23,9 @@ public class OrderController {
 
     @Autowired
     private OrderService orderService;
+
+    @Autowired
+    private HandoffQrService handoffQrService;
 
     private UUID getAuthenticatedUserId() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -74,6 +78,31 @@ public class OrderController {
         UUID actorId = getAuthenticatedUserId();
         String otp = payload != null ? payload.get("otp") : null;
         return ResponseEntity.ok(orderService.verifyHandoff(id, actorId, otp));
+    }
+
+    /**
+     * FR-18 / NFR-07: issues a signed handover QR token for the buyer.
+     * The token expires 60 seconds after issue; the app refreshes it about
+     * every 30 seconds.
+     */
+    @GetMapping("/{id}/handoff-qr")
+    public ResponseEntity<Map<String, Object>> handoffQr(@PathVariable UUID id) {
+        UUID actorId = getAuthenticatedUserId();
+        HandoffQrService.IssuedToken issued = handoffQrService.issueForBuyer(id, actorId);
+        return ResponseEntity.ok()
+                .header("Cache-Control", "no-store")
+                .body(Map.of(
+                        "token", issued.token(),
+                        "expiresAt", issued.expiresAt().toString(),
+                        "ttlSeconds", issued.ttlSeconds()));
+    }
+
+    /** FR-19: the seller verifies a scanned handover QR token. */
+    @PostMapping("/{id}/verify-handoff-qr")
+    public ResponseEntity<Order> verifyHandoffQr(@PathVariable UUID id, @RequestBody Map<String, String> payload) {
+        UUID actorId = getAuthenticatedUserId();
+        String token = payload != null ? payload.get("token") : null;
+        return ResponseEntity.ok(handoffQrService.verifyHandoffQr(id, actorId, token));
     }
 
     @PostMapping("/{id}/confirm-receipt")
