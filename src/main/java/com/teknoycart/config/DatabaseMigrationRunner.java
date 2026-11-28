@@ -666,7 +666,7 @@ public class DatabaseMigrationRunner implements CommandLineRunner, HealthIndicat
     @Override
     public Health health() {
         if (failedMigrations.isEmpty()) {
-            return Health.up().withDetail("latestVersion", GCASH_GUARD_ORDER_BADGES_VERSION).build();
+            return Health.up().withDetail("latestVersion", PLAIN_NOTIFICATION_TITLES_VERSION).build();
         }
         return Health.status("DEGRADED")
                 .withDetail("failedMigrations", failedMigrations)
