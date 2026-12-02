@@ -20,7 +20,7 @@ import java.util.List;
 /**
  * Scheduled job that detects and transitions orders stuck in intermediate states.
  *
- * - MEETUP_SCHEDULED with an OTP older than 24 hours → NEEDS_REVIEW
+ * - MEETUP_SCHEDULED with an OTP older than 48 hours → NEEDS_REVIEW
  * - HANDOFF_PENDING for more than 24 hours without buyer return claim → COMPLETED (auto-release)
  * - REFUND_REQUESTED for more than 24 hours without seller action → DISPUTED (auto-escalation)
  */
@@ -29,8 +29,12 @@ public class OrderTimeoutService {
 
     private static final Logger log = LoggerFactory.getLogger(OrderTimeoutService.class);
 
-    /** If a meetup OTP is older than 24h, the meetup is stale and needs rescheduling */
-    private static final Duration MEETUP_STALE_THRESHOLD = Duration.ofHours(24);
+    /**
+     * A meetup is stale once its handover code has expired. This matches the
+     * 48-hour code validity (OrderService.OTP_EXPIRY and verify_handoff_as_seller),
+     * so a "Tomorrow" or "Next Day" meetup is not pulled into review before it happens.
+     */
+    static final Duration MEETUP_STALE_THRESHOLD = Duration.ofHours(48);
 
     /** Canonical 24-Hour TeknoyCart Guarantee Inspection Window */
     private static final Duration HANDOFF_AUTO_COMPLETE_THRESHOLD = Duration.ofHours(24);
@@ -142,7 +146,7 @@ public class OrderTimeoutService {
                 orderRepository.save(order);
 
                 logSystemAudit(order, oldStatus, OrderStatus.NEEDS_REVIEW,
-                        "SYSTEM_TIMEOUT - Meetup scheduled over 24h ago without handoff");
+                        "SYSTEM_TIMEOUT - Meetup scheduled over 48h ago without handoff");
                 count++;
                 log.info("Order {} moved to NEEDS_REVIEW (stale meetup)", order.getId());
             }
