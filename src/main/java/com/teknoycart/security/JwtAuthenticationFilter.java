@@ -70,7 +70,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                             allowed = false;
                         } else {
                             com.teknoycart.models.User u = userOpt.get();
-                            status = new CachedUserStatus(u.isVerified(), u.isLocked());
+                            status = new CachedUserStatus(u.isVerified(), blocksExistingSessions(u));
                             statusCache.put(cacheKey, status);
                             allowed = status.verified && !status.locked;
                         }
@@ -101,6 +101,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /**
+     * A failed-login lockout (is_locked with a lock_until time) only stops new
+     * password attempts; sessions that were opened with the right password keep
+     * working. A lock with no end time is a manual suspension and blocks every
+     * request.
+     */
+    static boolean blocksExistingSessions(com.teknoycart.models.User u) {
+        return u.isLocked() && u.getLockUntil() == null;
     }
 
     private String getJwtFromRequest(HttpServletRequest request) {

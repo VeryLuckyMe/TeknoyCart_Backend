@@ -234,6 +234,10 @@ public class OrderController {
         } catch (org.springframework.orm.ObjectOptimisticLockingFailureException | jakarta.persistence.OptimisticLockException e) {
             log.info("Optimistic lock conflict during sync-payment for order {} (likely concurrent webhook update). Returning current order.", id);
             return ResponseEntity.ok(orderService.getOrder(id));
+        } catch (ResponseStatusException e) {
+            // 403 (not the buyer/seller) and 404 must reach the caller; falling
+            // through to getOrder() below would hand the order to anyone.
+            throw e;
         } catch (Exception e) {
             log.warn("Payment sync notice for order {}: {}. Returning latest order state.", id, e.getMessage());
             return ResponseEntity.ok(orderService.getOrder(id));

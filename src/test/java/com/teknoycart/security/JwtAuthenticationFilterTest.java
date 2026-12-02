@@ -119,6 +119,28 @@ public class JwtAuthenticationFilterTest {
     }
 
     @Test
+    @DisplayName("Failed-login lockout (timed) does not sign out sessions that are already open")
+    void testTimedLoginLockoutKeepsExistingSession() throws Exception {
+        when(request.getHeader("Authorization")).thenReturn("Bearer valid_token");
+        when(tokenProvider.validateToken("valid_token")).thenReturn(true);
+        when(tokenProvider.getUserIdFromToken("valid_token")).thenReturn(userId);
+        when(tokenProvider.getEmailFromToken("valid_token")).thenReturn(email);
+
+        User user = new User();
+        user.setUserId(userId);
+        user.setEmail(email);
+        user.setVerified(true);
+        user.setLocked(true);
+        user.setLockUntil(java.time.Instant.now().plusSeconds(600)); // 5 wrong passwords elsewhere
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+
+        filter.doFilter(request, response, filterChain);
+
+        assertNotNull(SecurityContextHolder.getContext().getAuthentication());
+        verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
     @DisplayName("Filter rejects non-existent user (Finding H4)")
     void testFilterRejectsNonExistentUser() throws Exception {
         when(request.getHeader("Authorization")).thenReturn("Bearer valid_token");
