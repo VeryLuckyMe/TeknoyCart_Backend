@@ -42,6 +42,7 @@ public class DatabaseMigrationRunner implements CommandLineRunner, HealthIndicat
     private static final String PLAIN_NOTIFICATION_TITLES_VERSION = "V22__plain_notification_titles";
     private static final String GCASH_PAID_BEFORE_MEETUP_VERSION = "V23__gcash_paid_before_meetup";
     private static final String GCASH_MEETUP_GUARD_UNPAID_ONLY_VERSION = "V24__gcash_meetup_guard_unpaid_only";
+    private static final String HANDOFF_CODE_ON_MEETUP_VERSION = "V25__handoff_code_on_meetup";
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -163,6 +164,8 @@ public class DatabaseMigrationRunner implements CommandLineRunner, HealthIndicat
                 "db/migration_v23_gcash_paid_before_meetup.sql");
         applyVersionedScript(GCASH_MEETUP_GUARD_UNPAID_ONLY_VERSION,
                 "db/migration_v24_gcash_meetup_guard_unpaid_only.sql");
+        applyVersionedScript(HANDOFF_CODE_ON_MEETUP_VERSION,
+                "db/migration_v25_handoff_code_on_meetup.sql");
     }
 
     private void applyRlsMigration() {
@@ -672,7 +675,7 @@ public class DatabaseMigrationRunner implements CommandLineRunner, HealthIndicat
     @Override
     public Health health() {
         if (failedMigrations.isEmpty()) {
-            return Health.up().withDetail("latestVersion", GCASH_MEETUP_GUARD_UNPAID_ONLY_VERSION).build();
+            return Health.up().withDetail("latestVersion", HANDOFF_CODE_ON_MEETUP_VERSION).build();
         }
         return Health.status("DEGRADED")
                 .withDetail("failedMigrations", failedMigrations)
