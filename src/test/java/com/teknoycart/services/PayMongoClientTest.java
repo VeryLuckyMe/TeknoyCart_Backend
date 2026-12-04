@@ -100,4 +100,39 @@ public class PayMongoClientTest {
         assertTrue(ex.getMessage().contains("Parameter line_items is required"));
         mockServer.verify();
     }
+
+    @Test
+    @DisplayName("blank secret key fails fast with a config message instead of calling PayMongo")
+    void testBlankSecretKeyFailsFast() {
+        ReflectionTestUtils.setField(payMongoClient, "secretKey", "  ");
+        PayMongoClient.PayMongoException ex = assertThrows(PayMongoClient.PayMongoException.class, () ->
+                payMongoClient.createGcashCheckoutSession(15000L, "ord-1", "x", "https://s", "https://c", 1800000000L));
+        assertTrue(ex.getMessage().contains("PAYMONGO_SECRET_KEY is not set"));
+        mockServer.verify();
+    }
+
+    @Test
+    @DisplayName("public pk_ key is rejected before calling PayMongo")
+    void testPublicKeyRejected() {
+        ReflectionTestUtils.setField(payMongoClient, "secretKey", "pk_test_public");
+        PayMongoClient.PayMongoException ex = assertThrows(PayMongoClient.PayMongoException.class, () ->
+                payMongoClient.createGcashCheckoutSession(15000L, "ord-1", "x", "https://s", "https://c", 1800000000L));
+        assertTrue(ex.getMessage().contains("not a public key"));
+        mockServer.verify();
+    }
+
+    @Test
+    @DisplayName("401 from PayMongo surfaces a secret-key hint; key is trimmed in the auth header")
+    void testUnauthorizedGivesKeyHint() {
+        ReflectionTestUtils.setField(payMongoClient, "secretKey", " sk_test_mock_key_123\n");
+        String expectedAuth = "Basic " + java.util.Base64.getEncoder()
+                .encodeToString("sk_test_mock_key_123:".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        mockServer.expect(requestTo("https://api.paymongo.com/v1/checkout_sessions"))
+                .andExpect(header("Authorization", expectedAuth))
+                .andRespond(withStatus(org.springframework.http.HttpStatus.UNAUTHORIZED));
+        PayMongoClient.PayMongoException ex = assertThrows(PayMongoClient.PayMongoException.class, () ->
+                payMongoClient.createGcashCheckoutSession(15000L, "ord-1", "x", "https://s", "https://c", 1800000000L));
+        assertTrue(ex.getMessage().contains("PAYMONGO_SECRET_KEY"));
+        mockServer.verify();
+    }
 }

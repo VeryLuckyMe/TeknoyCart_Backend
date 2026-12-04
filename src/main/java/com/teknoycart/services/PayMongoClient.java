@@ -105,6 +105,10 @@ public class PayMongoClient {
             throw e;
         } catch (org.springframework.web.client.HttpStatusCodeException e) {
             log.error("PayMongo API returned HTTP {}: {}", e.getStatusCode(), e.getResponseBodyAsString(), e);
+            if (e.getStatusCode().value() == 401) {
+                throw new PayMongoException("GCash checkout is unavailable: the server's PayMongo secret key "
+                        + "was rejected (401). Check PAYMONGO_SECRET_KEY on the backend.", e);
+            }
             String detail = extractPayMongoErrorDetail(e.getResponseBodyAsString());
             throw new PayMongoException("PayMongo error: " + (detail != null ? detail : e.getMessage()), e);
         } catch (Exception e) {
@@ -147,10 +151,20 @@ public class PayMongoClient {
     // ── Internal helpers ──────────────────────────────────────────────────────
 
     private HttpHeaders buildHeaders() {
+        String key = secretKey == null ? "" : secretKey.trim();
+        if (key.isEmpty()) {
+            log.error("paymongo.secret-key is empty: set the PAYMONGO_SECRET_KEY environment variable");
+            throw new PayMongoException("GCash checkout is unavailable: PAYMONGO_SECRET_KEY is not set on the server.");
+        }
+        if (!key.startsWith("sk_")) {
+            log.error("paymongo.secret-key does not start with sk_ (a public pk_ key or other value was configured)");
+            throw new PayMongoException("GCash checkout is unavailable: PAYMONGO_SECRET_KEY must be a PayMongo "
+                    + "secret key (sk_test_... or sk_live_...), not a public key.");
+        }
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         // PayMongo uses HTTP Basic auth: secret key as username, empty password.
-        String credentials = Base64.getEncoder().encodeToString((secretKey + ":").getBytes());
+        String credentials = Base64.getEncoder().encodeToString((key + ":").getBytes(java.nio.charset.StandardCharsets.UTF_8));
         headers.set("Authorization", "Basic " + credentials);
         return headers;
     }
